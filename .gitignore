@@ -25,3 +25,6 @@ backend/uploads/
 .vscode/
 *.iml
 .DS_Store
+
+# Herramientas locales
+.claude/
