@@ -41,6 +41,16 @@ const institucional = JSON.parse(
   await readFile(join(AQUI, '..', 'src', 'config', 'institucional.json'), 'utf8'),
 )
 
+/**
+ * El tipo de la imagen que se comparte.
+ *
+ * <p>Las fotos del catalogo son PNG y la imagen por defecto es JPG; anunciar
+ * el tipo equivocado hace que algunos clientes no la muestren.
+ */
+function tipoDeImagen(url) {
+  return /\.png(\?|$)/i.test(url) ? 'image/png' : 'image/jpeg'
+}
+
 /** Escapa lo que se inserta en un atributo HTML. */
 function escapar(texto) {
   return String(texto)
@@ -89,10 +99,26 @@ function armarHtml(base, { titulo, descripcion, ruta, imagen, contenido, datos, 
     /<meta\s+property="og:description"\s+content="[\s\S]*?"\s*\/>/,
     `<meta property="og:description" content="${escapar(descripcion)}" />`,
   )
+  const imagenFinal = imagen ?? IMAGEN_POR_DEFECTO
   html = reemplazar(
     html,
     /<meta property="og:image" content="[^"]*" \/>/,
-    `<meta property="og:image" content="${escapar(imagen ?? IMAGEN_POR_DEFECTO)}" />`,
+    `<meta property="og:image" content="${escapar(imagenFinal)}" />`,
+  )
+  html = reemplazar(
+    html,
+    /<meta property="og:image:secure_url" content="[^"]*" \/>/,
+    `<meta property="og:image:secure_url" content="${escapar(imagenFinal)}" />`,
+  )
+  html = reemplazar(
+    html,
+    /<meta property="og:image:type" content="[^"]*" \/>/,
+    `<meta property="og:image:type" content="${tipoDeImagen(imagenFinal)}" />`,
+  )
+  html = reemplazar(
+    html,
+    /<meta name="twitter:image" content="[^"]*" \/>/,
+    `<meta name="twitter:image" content="${escapar(imagenFinal)}" />`,
   )
   html = reemplazar(
     html,
@@ -431,10 +457,28 @@ try {
 
   destinos.push(...(await fichasDesde(categorias)))
 } catch (error) {
-  console.warn(
-    `[prerender] Sin fichas de producto: ${error.message}. ` +
-      'Se generan solo las pantallas fijas.',
-  )
+  // Sin catalogo, el sitio quedaria publicado sin ninguna de las 22 fichas:
+  // compartir una por WhatsApp mostraria la portada y Google las volveria a
+  // ver como copias de la portada. Paso una vez, con el backend caido durante
+  // un despliegue, y el aviso quedo enterrado en el registro del build.
+  //
+  // Cortar el build es preferible: Netlify conserva la publicacion anterior,
+  // que esta completa. Con PRERENDER_SIN_API=1 se puede publicar igual, para
+  // cuando hace falta tocar el frontend con el backend fuera de servicio.
+  if (process.env.PRERENDER_SIN_API === '1') {
+    console.warn(
+      `[prerender] Sin fichas de producto: ${error.message}. ` +
+        'Se publica igual porque PRERENDER_SIN_API=1.',
+    )
+  } else {
+    console.error(
+      `\n[prerender] No se pudo leer el catalogo: ${error.message}\n` +
+        '  El sitio se publicaria sin las fichas de producto, asi que se corta aca.\n' +
+        '  Revisa que la API responda y volve a publicar.\n' +
+        '  Para publicar igual (sin fichas): PRERENDER_SIN_API=1\n',
+    )
+    process.exit(1)
+  }
 }
 
 try {
